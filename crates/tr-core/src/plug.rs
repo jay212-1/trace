@@ -107,6 +107,7 @@ plugs! {
     HdBaseT, "hdbt", "HDBaseT", Video, "RJ45", 100.0;
     VideoFiber, "vfib", "Video fibre", Video, "fibre", 0.0;
     UsbVideo, "usbv", "USB video", Video, "USB", 5.0;
+    Ndi, "ndi", "NDI", Video, "RJ45", 100.0;
     RfVideo, "rfv", "Wireless video", Video, "radio", 0.0;
     Xlr, "xlr", "XLR analog", Audio, "XLR", 0.0;
     Jack, "jack", "Jack 6.3 mm", Audio, "jack", 0.0;
@@ -169,6 +170,11 @@ impl Plug {
         self.socket() == "radio"
     }
 
+    /// A socket of an ordinary network, whatever it is used for.
+    pub fn is_lan(self) -> bool {
+        matches!(self, Plug::Lan | Plug::LanControl | Plug::Ndi)
+    }
+
     /// Can what comes in here leave the same device through `to`?
     pub fn passes(self, to: Plug) -> bool {
         // MIDI and DMX sockets of a USB interface.
@@ -196,7 +202,7 @@ impl Plug {
             return Fit::Same;
         }
         // The same network, whatever the port is used for.
-        if matches!((self, to), (Lan, LanControl) | (LanControl, Lan)) {
+        if self.is_lan() && to.is_lan() {
             return Fit::Same;
         }
         const GROUPS: &[&[Plug]] = &[
@@ -231,6 +237,9 @@ mod tests {
     fn fits() {
         assert_eq!(Plug::Sdi.fits(Plug::Sdi), Fit::Same);
         assert_eq!(Plug::Lan.fits(Plug::LanControl), Fit::Same);
+        assert_eq!(Plug::Ndi.fits(Plug::Lan), Fit::Same);
+        assert_eq!(Plug::Lan.fits(Plug::Ndi), Fit::Same);
+        assert!(matches!(Plug::Ndi.fits(Plug::HdBaseT), Fit::Wrong(_)));
         assert_eq!(Plug::DisplayPort.fits(Plug::Hdmi), Fit::Adapter);
         assert!(matches!(Plug::Hdmi.fits(Plug::DisplayPort), Fit::Wrong(_)));
         let Fit::Wrong(t) = Plug::Aes50.fits(Plug::Lan) else {

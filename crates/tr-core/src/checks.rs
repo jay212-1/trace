@@ -110,8 +110,13 @@ pub fn check(p: &Project) -> Vec<Problem> {
                 _ => add(
                     Level::Error,
                     format!(
-                        "{what}: {} cables in one socket, needs a splitter",
-                        cables.len()
+                        "{what}: {} cables in one socket, needs a {}",
+                        cables.len(),
+                        if q.plug.is_lan() {
+                            "network switch"
+                        } else {
+                            "splitter"
+                        }
                     ),
                     about,
                 ),
@@ -263,6 +268,31 @@ mod tests {
         assert!(has(&b, Level::Error, "needs a splitter"));
         b.wire(c, "HDMI", s, "B");
         assert!(has(&b, Level::Error, "2 cables in one input"));
+    }
+
+    #[test]
+    fn ndi_goes_through_the_network() {
+        let mut b = Build::new("t");
+        let cam = b.lib("NDI camera", "Cam", 0.0, 0.0);
+        let sw = b.lib("Network switch", "Switch", 0.0, 0.0);
+        let mix = b.lib("NDI production computer", "Mixer", 0.0, 0.0);
+        let dec = b.lib("NDI to HDMI", "Decoder", 0.0, 0.0);
+        let tv = b.lib("Screen", "TV", 0.0, 0.0);
+        b.wire(cam, "NDI", sw, "Port 1");
+        b.wire(sw, "Port 5", mix, "NDI");
+        b.wire(sw, "Port 6", dec, "NDI In");
+        b.wire(dec, "HDMI Out", tv, "HDMI");
+        let bad = check(&b.p);
+        assert!(bad.iter().all(|x| x.level == Level::Note), "{bad:?}");
+        let g = Graph::new(&b.p, &HashSet::new());
+        let from = g.sources_of(&b.p, tv);
+        assert!(from.contains(&cam) && from.contains(&mix), "{from:?}");
+        // To pack: ordinary network cables, all of one kind.
+        let pack = crate::list::count(&b.p);
+        assert_eq!(pack.iter().filter(|x| x.0.contains("RJ45")).count(), 1);
+        assert!(crate::list::rows(&b.p).iter().any(|r| r.kind == "NDI"));
+        b.wire(cam, "NDI", sw, "Port 2");
+        assert!(has(&b, Level::Error, "needs a network switch"));
     }
 
     #[test]

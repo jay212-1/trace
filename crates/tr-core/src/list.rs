@@ -20,7 +20,13 @@ pub struct Row {
 fn kind(a: Plug, b: Plug) -> String {
     if a.fits(b) == Fit::Same {
         // The end that knows what runs over the USB cable.
-        if a == Plug::Usb { b } else { a }.label().into()
+        if a == Plug::Usb || b == Plug::Ndi {
+            b
+        } else {
+            a
+        }
+        .label()
+        .into()
     } else {
         format!("{} to {}", a.label(), b.label())
     }
@@ -60,9 +66,11 @@ pub fn count(p: &Project) -> Vec<(String, f32, usize)> {
         if a.plug.is_radio() && b.plug.is_radio() {
             continue;
         }
+        // The same cable, whatever runs over it.
+        let cable = |x: Plug| if x == Plug::Ndi { Plug::Lan } else { x };
+        let (a, b) = (cable(a.plug), cable(b.plug));
         let cm = (c.length.max(0.0) * 100.0).round() as u32;
-        *m.entry((a.plug.signal(), kind(a.plug, b.plug), cm))
-            .or_default() += 1;
+        *m.entry((a.signal(), kind(a, b), cm)).or_default() += 1;
     }
     m.into_iter()
         .map(|((_, k, cm), n)| (k, cm as f32 / 100.0, n))

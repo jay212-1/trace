@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- NDI as a kind of video connection: it fits every network socket, passes through network switches and is
+  packed as a network cable.
+- NDI devices in the library: camera, production computer and converters from and to HDMI and SDI.
+- Several cables in one network socket: the check asks for a network switch, not for a splitter.
+
 ## 0.2.0
 
 - Racks: a new page shows racks from the front with numbered units. Devices are dragged in from the library or
