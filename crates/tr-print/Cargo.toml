@@ -1,0 +1,20 @@
+[package]
+name = "tr-print"
+description = "Trace: pages to PDF and PNG"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+svg2pdf = { version = "0.13", default-features = false, features = ["text"] }
+resvg = { version = "0.45", default-features = false, features = ["text"] }
+pdf-writer = "0.12"
+thiserror.workspace = true
+
+[dev-dependencies]
+tr-core.workspace = true
+
+[lints]
+workspace = true
