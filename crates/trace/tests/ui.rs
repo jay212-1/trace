@@ -8,7 +8,7 @@ use egui_kittest::Harness;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use tr_core::layout::{pt, Pt};
-use tr_core::model::{Id, Project};
+use tr_core::model::{Id, Mount, Project};
 use tr_core::plug::Plug;
 use trace::{App, Mode};
 
@@ -30,6 +30,7 @@ fn harness_sized(w: f32, h: f32) -> H {
     app.untitled_recovery = None;
     app.settings = Default::default();
     app.library.clear();
+    app.kits.clear();
     let mut h = Harness::builder()
         .with_size(egui::vec2(w, h))
         .build_ui_state(
@@ -356,6 +357,118 @@ fn own_devices_and_ports() {
     assert_eq!(trace::settings::load_library().len(), 1);
 }
 
+/// The middle of a slot on the screen: unit and column of a full-width slot.
+fn slot(h: &H, rack: usize, unit: u8) -> Pos2 {
+    let r = &project(h).racks[rack];
+    let min = h.state().racks.shown[rack].1;
+    let at = Mount {
+        rack: r.id,
+        unit,
+        left: 0,
+    };
+    let s = tr_core::rack::slot(r, at, (1, 6));
+    min + egui::vec2(s.x + s.w / 2.0, s.y + s.h / 2.0) * h.state().racks.zoom
+}
+
+fn unit(h: &H, name: &str) -> Option<u8> {
+    let id = device(h, name);
+    project(h).device(id).unwrap().mount.map(|m| m.unit)
+}
+
+#[test]
+fn a_rack_put_together() {
+    let mut h = harness();
+    click(&mut h, "New plan");
+    click(&mut h, "Racks");
+    shot(&mut h, "racks-empty");
+    click(&mut h, "New rack");
+    assert_eq!(project(&h).racks[0].units, 12);
+    // By click: the highest free place.
+    click(&mut h, "Drawer 2 U");
+    assert_eq!(unit(&h, "Drawer 2 U"), Some(11));
+    assert!(project(&h).devices[0].places.is_empty());
+    // By dragging: where it is dropped. In the plan it stands too.
+    let from = h.get_by_label("SDI patch panel").rect().center();
+    let to = slot(&h, 0, 5);
+    drag(&mut h, from, to);
+    assert_eq!(unit(&h, "SDI patch panel"), Some(5));
+    assert_eq!(
+        project(&h)
+            .device(device(&h, "SDI patch panel"))
+            .unwrap()
+            .places
+            .len(),
+        1
+    );
+    // From one slot to another, but not onto something.
+    let (from, to) = (slot(&h, 0, 5), slot(&h, 0, 8));
+    drag(&mut h, from, to);
+    assert_eq!(unit(&h, "SDI patch panel"), Some(8));
+    let (from, to) = (slot(&h, 0, 8), slot(&h, 0, 12));
+    drag(&mut h, from, to);
+    assert_eq!(unit(&h, "SDI patch panel"), Some(8));
+    key(&mut h, Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(unit(&h, "SDI patch panel"), Some(7));
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(unit(&h, "SDI patch panel"), Some(8));
+    // Out of the rack it stays in the plan, and goes in again.
+    key(&mut h, Key::Backspace, Modifiers::NONE);
+    assert_eq!(unit(&h, "SDI patch panel"), None);
+    let id = device(&h, "SDI patch panel");
+    h.state_mut().selected.clear();
+    settle(&mut h);
+    h.get_all_by_label("SDI patch panel")
+        .next()
+        .unwrap()
+        .click();
+    settle(&mut h);
+    assert_eq!(project(&h).device(id).unwrap().mount.unwrap().unit, 10);
+    h.state_mut().selected.clear();
+    settle(&mut h);
+    click(&mut h, "Keep in my racks");
+    assert_eq!(trace::settings::load_racks().len(), 1);
+    // Another plan: the whole rack at once.
+    h.state_mut().doc.as_mut().unwrap().dirty = false;
+    h.state_mut().new_project();
+    settle(&mut h);
+    click(&mut h, "Rack");
+    let p = project(&h);
+    assert_eq!((p.racks.len(), p.devices.len(), p.areas.len()), (1, 2, 1));
+    shot(&mut h, "kit-in-plan");
+}
+
+#[test]
+fn racks_of_the_demo() {
+    let mut h = harness();
+    h.state_mut().open_demo_stream();
+    settle(&mut h);
+    click(&mut h, "Racks");
+    shot(&mut h, "racks");
+    let at = {
+        let u = unit(&h, "Sound").unwrap();
+        slot(&h, 0, u)
+    };
+    click_at(&mut h, at);
+    assert_eq!(h.state().selected.iter().next(), Some(&device(&h, "Sound")));
+    shot(&mut h, "rack-device");
+    // In the drawing the same device is selected.
+    click(&mut h, "Draw");
+    assert_eq!(h.state().selected.len(), 1);
+    shot(&mut h, "rack-device-draw");
+    h.state_mut().set_mode(Mode::Racks);
+    h.state_mut().selected.clear();
+    settle(&mut h);
+    click(&mut h, "USB interfaces");
+    let from = h.get_by_label("Vent panel 1 U").rect().center();
+    let to = slot(&h, 0, 1);
+    h.input_mut().events.push(Event::PointerMoved(from));
+    h.step();
+    button(&mut h, from, true);
+    h.input_mut().events.push(Event::PointerMoved(to));
+    settle(&mut h);
+    shot(&mut h, "rack-drag");
+}
+
 #[test]
 fn small_window() {
     let mut h = harness_sized(1000.0, 640.0);
@@ -364,6 +477,11 @@ fn small_window() {
     let at = head(&mut h, "Mixer");
     click_at(&mut h, at);
     shot(&mut h, "small");
+    h.state_mut().set_mode(Mode::Racks);
+    let d = h.state_mut().doc.as_mut().unwrap();
+    d.edit("t", |p| p.racks[0].units = 20);
+    settle(&mut h);
+    shot(&mut h, "small-racks");
 }
 
 /// Nothing sticks out of the window or lies on something else, on any page.

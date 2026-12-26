@@ -68,6 +68,23 @@ impl Build {
         }
     }
 
+    /// Into the highest free place of a rack.
+    fn mount(&mut self, id: Id, rack: Id) {
+        let size = self.p.device(id).map(|d| (d.units.max(1), d.columns()));
+        let at = size.and_then(|s| self.p.free_spot(rack, s, id));
+        let done = at.is_some_and(|at| self.p.mount(id, at));
+        debug_assert!(done, "no room in the rack");
+    }
+
+    /// A drawer or panel, only in the rack.
+    fn part(&mut self, title: &str, rack: Id) {
+        let id = self.lib(title, title, 0.0, 0.0);
+        if let Some(d) = self.p.device_mut(id) {
+            d.places.clear();
+        }
+        self.mount(id, rack);
+    }
+
     fn area(&mut self, sheet: Id, name: &str, r: [f32; 4]) {
         let id = self.p.alloc_id();
         self.p.areas.push(Area {
@@ -135,6 +152,12 @@ pub fn stream() -> Project {
     b.wire(lte, "Internet", web, "Backup");
     b.area(1, "Hall", [20.0, 30.0, 540.0, 580.0]);
     b.area(1, "Control room", [600.0, 30.0, 880.0, 620.0]);
+    let rack = b.p.add_rack("Control rack", 12);
+    b.part("Rack light", rack);
+    for id in [deck, sw, lte, enc1, enc2, desk] {
+        b.mount(id, rack);
+    }
+    b.part("Drawer 2 U", rack);
     b.p
 }
 

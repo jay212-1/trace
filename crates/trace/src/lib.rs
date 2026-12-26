@@ -6,6 +6,7 @@ mod canvas;
 mod open_files;
 mod pages;
 mod panels;
+mod racks;
 pub mod settings;
 pub mod theme;
 pub mod ui_buttons;

@@ -19,7 +19,8 @@ pub struct Row {
 
 fn kind(a: Plug, b: Plug) -> String {
     if a.fits(b) == Fit::Same {
-        a.label().into()
+        // The end that knows what runs over the USB cable.
+        if a == Plug::Usb { b } else { a }.label().into()
     } else {
         format!("{} to {}", a.label(), b.label())
     }

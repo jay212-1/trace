@@ -11,6 +11,8 @@ written in Rust (egui).
 - **Failure:** switch things off and see what goes dark, what loses sources and what runs on a backup.
   Power counts too: without its supply a device is off.
 - **Checks:** wrong plugs, missing converters, sockets used twice, feedback, network rings, long cables.
+- **Racks:** put racks together from the front, unit by unit; keep whole racks with their cabling for the
+  next plan.
 - **Cables and prints:** cable list with labels, what to pack, CSV, PDF and PNG.
 
 Plans are `.sigtrace` files (JSON).

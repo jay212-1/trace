@@ -169,6 +169,13 @@ impl Plug {
         self.socket() == "radio"
     }
 
+    /// Can what comes in here leave the same device through `to`?
+    pub fn passes(self, to: Plug) -> bool {
+        // MIDI and DMX sockets of a USB interface.
+        let usb = |a: Plug, b: Plug| a.socket() == "USB" && matches!(b, Plug::Midi | Plug::Dmx);
+        self.signal().becomes(to.signal()) || usb(self, to) || usb(to, self)
+    }
+
     /// Can one output feed several inputs without a splitter?
     pub fn splits(self) -> bool {
         self.is_radio()
@@ -184,6 +191,10 @@ impl Plug {
         if self == to {
             return Fit::Same;
         }
+        // One kind of cable, whatever runs over it.
+        if self.socket() == "USB" && to.socket() == "USB" {
+            return Fit::Same;
+        }
         // The same network, whatever the port is used for.
         if matches!((self, to), (Lan, LanControl) | (LanControl, Lan)) {
             return Fit::Same;
@@ -192,7 +203,6 @@ impl Plug {
             &[Xlr, Jack, MiniJack, Rca, Multicore],
             &[Ltc, Xlr, Jack],
             &[Schuko, Iec, PowerCon, True1],
-            &[UsbVideo, UsbAudio, Usb],
         ];
         if GROUPS.iter().any(|g| g.contains(&self) && g.contains(&to))
             || (self == DisplayPort && to == Hdmi)

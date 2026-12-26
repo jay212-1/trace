@@ -42,6 +42,7 @@ pub fn migrate(mut doc: Value) -> Result<Value, FileError> {
     if version > SCHEMA_VERSION {
         return Err(FileError::TooNew(version));
     }
+    // Version 2 only added racks: nothing to change in older files.
     // Steps go here: `if version < 2 { migrate_v1_to_v2(&mut doc) }` and so on.
     if let Some(obj) = doc.as_object_mut() {
         obj.insert("schema_version".into(), SCHEMA_VERSION.into());
@@ -79,6 +80,7 @@ fn repair_ids(p: &mut Project) {
         .chain(p.devices.iter().map(|x| x.id))
         .chain(p.devices.iter().flat_map(|d| d.ports.iter().map(|x| x.id)))
         .chain(p.cables.iter().map(|x| x.id))
+        .chain(p.racks.iter().map(|x| x.id))
         .filter(|id| *id < MAX_ID)
         .max()
         .unwrap_or(0);
@@ -91,13 +93,14 @@ fn repair_ids(p: &mut Project) {
         p.sheets.push(crate::model::Sheet::new(0, "Plan"));
     }
     renumber(p.sheets.iter_mut().map(|x| &mut x.id), &mut next);
-    // Devices, cables and areas are told apart by id alone.
+    // Devices, cables, areas and racks are told apart by id alone.
     renumber(
         p.devices
             .iter_mut()
             .map(|x| &mut x.id)
             .chain(p.cables.iter_mut().map(|x| &mut x.id))
-            .chain(p.areas.iter_mut().map(|x| &mut x.id)),
+            .chain(p.areas.iter_mut().map(|x| &mut x.id))
+            .chain(p.racks.iter_mut().map(|x| &mut x.id)),
         &mut next,
     );
     for d in &mut p.devices {
@@ -119,7 +122,8 @@ fn repair_ids(p: &mut Project) {
             sane(&mut q.x);
             sane(&mut q.y);
         }
-        if d.places.is_empty() {
+        // Drawers and panels are only in their rack.
+        if d.places.is_empty() && !(d.is_part() && d.mount.is_some()) {
             // On no sheet nobody would find it again.
             d.places.push(crate::model::Place {
                 sheet: sheets[0],

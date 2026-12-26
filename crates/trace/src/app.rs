@@ -3,6 +3,7 @@
 //! `panels.rs`, cable list and print in `pages.rs`.
 
 use crate::canvas::Canvas;
+use crate::racks::Racks;
 use crate::settings::{self, Settings};
 use crate::theme;
 use crate::ui_buttons::{button, Icon};
@@ -17,6 +18,7 @@ use tr_core::document::Document;
 use tr_core::graph::{self, Failure, Graph, Path as SignalPath, Target};
 use tr_core::layout::View;
 use tr_core::model::{Clip, Device, Id, Project};
+use tr_core::rack::Kit;
 use tr_core::{demo, project};
 
 /// Unsaved changes are written to the autosave file this often.
@@ -25,6 +27,7 @@ const AUTOSAVE_EVERY: Duration = Duration::from_secs(20);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Draw,
+    Racks,
     Trace,
     Failure,
     Checks,
@@ -33,8 +36,9 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 6] = [
+    pub const ALL: [Mode; 7] = [
         Mode::Draw,
+        Mode::Racks,
         Mode::Trace,
         Mode::Failure,
         Mode::Checks,
@@ -44,6 +48,7 @@ impl Mode {
     pub fn label(self) -> &'static str {
         match self {
             Mode::Draw => "Draw",
+            Mode::Racks => "Racks",
             Mode::Trace => "Follow",
             Mode::Failure => "Failure",
             Mode::Checks => "Checks",
@@ -54,6 +59,7 @@ impl Mode {
     fn icon(self) -> Icon {
         match self {
             Mode::Draw => Icon::Edit,
+            Mode::Racks => Icon::Grid,
             Mode::Trace => Icon::Link,
             Mode::Failure => Icon::Power,
             Mode::Checks => Icon::Check,
@@ -64,6 +70,7 @@ impl Mode {
     fn hint(self) -> &'static str {
         match self {
             Mode::Draw => "Place devices and connect them",
+            Mode::Racks => "Put racks together from devices",
             Mode::Trace => "Follow a signal from its source to where it ends up",
             Mode::Failure => "Switch something off and see what is lost",
             Mode::Checks => "What looks wrong in the plan",
@@ -126,6 +133,9 @@ pub struct App {
     pub settings: Settings,
     /// The user's own devices.
     pub library: Vec<Device>,
+    /// The user's own racks.
+    pub kits: Vec<Kit>,
+    pub racks: Racks,
     pub(crate) search: String,
     pub(crate) clip: Clip,
     pub print: crate::pages::PrintState,
@@ -165,6 +175,8 @@ impl App {
             canvas: Canvas::default(),
             settings: Settings::load(),
             library: settings::load_library(),
+            kits: settings::load_racks(),
+            racks: Racks::default(),
             search: String::new(),
             clip: Clip::default(),
             print: Default::default(),
@@ -337,6 +349,7 @@ impl App {
         self.problem = None;
         self.cache = Cache::default();
         self.canvas = Canvas::default();
+        self.racks = Racks::default();
         self.print = Default::default();
         self.last_autosave = Instant::now();
     }
@@ -496,6 +509,8 @@ impl App {
         };
         self.selected.retain(there);
         self.off.retain(there);
+        self.racks.current = self.racks.current.filter(|r| p.rack(*r).is_some());
+        self.racks.held = self.racks.held.take().filter(|x| p.device(x.id).is_some());
         if let Some(t) = self.target {
             let ok = match t {
                 Target::Device(d) => p.device(d).is_some(),
@@ -675,7 +690,7 @@ impl App {
                         });
                 }
                 mode => {
-                    if mode == Mode::Draw {
+                    if matches!(mode, Mode::Draw | Mode::Racks) {
                         egui::Panel::left("library")
                             .resizable(false)
                             .exact_size(236.0)
@@ -689,7 +704,13 @@ impl App {
                         .show(ui, |ui| self.side_panel(ui));
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE.fill(theme::BG))
-                        .show(ui, |ui| self.canvas_ui(ui));
+                        .show(ui, |ui| {
+                            if mode == Mode::Racks {
+                                self.racks_ui(ui);
+                            } else {
+                                self.canvas_ui(ui);
+                            }
+                        });
                 }
             }
         }
@@ -710,7 +731,14 @@ impl App {
         let size = egui::vec2(ui.available_width(), crate::ui_buttons::H);
         let right = egui::Layout::right_to_left(egui::Align::Center);
         ui.allocate_ui_with_layout(size, right, |ui| {
-            let save = button(Icon::Save, "Save");
+            // Narrow windows: the modes keep their words, these two have
+            // icons everybody knows.
+            let narrow = ui.available_width() < 1120.0;
+            let save = if narrow {
+                crate::ui_buttons::icon_only(Icon::Save, "Save")
+            } else {
+                button(Icon::Save, "Save")
+            };
             // The colour comes with the changes.
             let save = if dirty { save } else { save.quiet() };
             if ui.add(save).on_hover_text("Save (Cmd/Ctrl+S)").clicked() {
@@ -743,14 +771,22 @@ impl App {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::splat(26.0), egui::Sense::hover());
                 mark(ui.painter(), rect);
-                let file = ui.add(button(Icon::Folder, "File").quiet());
+                let file = if narrow {
+                    crate::ui_buttons::icon_only(Icon::Folder, "File")
+                } else {
+                    button(Icon::Folder, "File")
+                };
+                let file = ui.add(file.quiet());
                 egui::Popup::menu(&file).show(|ui| self.file_menu(ui));
                 ui.add_space(sp::XS);
                 ui.scope(|ui| {
-                    ui.set_max_width((ui.available_width() - 76.0).max(30.0));
+                    // "unsaved" next to it; without room for that the colour of
+                    // Save says it.
+                    let word = if dirty && !narrow { 76.0 } else { 4.0 };
+                    ui.set_max_width((ui.available_width() - word).max(30.0));
                     ui.add(egui::Label::new(ui_kit::strong(title)).truncate());
                 });
-                if dirty {
+                if dirty && !narrow {
                     ui_kit::status(ui, Status::Warn, "unsaved", ts::META);
                 }
             });
@@ -773,8 +809,29 @@ impl App {
                 }
             }
         }
+        // A device in a rack, and only that.
+        if m == Mode::Racks {
+            let p = self.doc.as_ref().map(|d| &d.project);
+            let at = |id: &Id| p?.device(*id)?.mount.map(|m| m.rack);
+            let first = p.and_then(|p| p.racks.first()).map(|r| r.id);
+            match (self.selected.len(), self.selected.iter().find_map(at)) {
+                (1, Some(rack)) => self.racks.current = Some(rack),
+                _ => {
+                    self.racks.current = self.racks.current.or(first);
+                    self.selected.clear();
+                }
+            }
+        }
+        // Drawers and panels are not in the drawing.
+        if self.mode == Mode::Racks {
+            if let Some(d) = &self.doc {
+                let seen = |id: &Id| d.project.device(*id).is_some_and(|d| !d.places.is_empty());
+                self.selected.retain(seen);
+            }
+        }
         self.mode = m;
         self.problem = None;
+        self.racks.held = None;
         self.canvas.stop();
     }
 

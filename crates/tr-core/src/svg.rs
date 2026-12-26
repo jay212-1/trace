@@ -5,6 +5,7 @@ use crate::layout::{cut, pt, text_width, Pt, Rect, View};
 use crate::list;
 use crate::model::{Id, Project};
 use crate::plug::Signal;
+use crate::rack;
 use crate::scene::{draw, Anchor, Marks, Prim, Rgb, PAPER};
 use std::fmt::Write;
 
@@ -374,9 +375,51 @@ pub fn cable_pages(
         .collect()
 }
 
-/// The whole plan: the given sheets, then the cable list if wanted.
-pub fn pages(p: &Project, sheets: &[Id], cables: bool, paper: Paper) -> Vec<String> {
-    let n = sheets.len();
+/// Every rack from the front, as many on a page as fit, all at one scale.
+fn rack_pages(p: &Project, paper: Paper) -> Vec<Page> {
+    let (w, h) = paper.size();
+    let (room_w, room_h) = (w - 2.0 * MARGIN, h - 2.0 * MARGIN - FOOT);
+    let tallest = p.racks.iter().map(|r| rack::outline(r).1);
+    let s = (room_h / tallest.fold(1.0, f32::max)).min(1.0);
+    let gap = 28.0;
+    let mut pages = Vec::new();
+    let (mut x, mut y, mut row) = (0.0, 0.0, 0.0f32);
+    for r in &p.racks {
+        let (rw, rh) = rack::outline(r);
+        let (rw, rh) = (rw * s, rh * s);
+        if x > 0.0 && x + rw > room_w {
+            (x, y, row) = (0.0, y + row + gap, 0.0);
+        }
+        if pages.is_empty() || y + rh > room_h + 0.5 {
+            pages.push(Page::new(paper));
+            (x, y, row) = (0.0, 0.0, 0.0);
+        }
+        if let Some(out) = pages.last_mut() {
+            let (tx, ty) = (MARGIN + x, MARGIN + y);
+            let _ = write!(
+                out.body,
+                "<g transform=\"translate({tx} {ty}) scale({s})\">"
+            );
+            for q in rack::draw(p, r, &PAPER) {
+                out.put(&q);
+            }
+            out.body.push_str("</g>");
+        }
+        x += rw + gap;
+        row = row.max(rh);
+    }
+    pages
+}
+
+/// The whole plan: the given sheets, then the racks and the cable list if
+/// wanted.
+pub fn pages(p: &Project, sheets: &[Id], racks: bool, cables: bool, paper: Paper) -> Vec<String> {
+    let fronts = if racks {
+        rack_pages(p, paper)
+    } else {
+        Vec::new()
+    };
+    let n = sheets.len() + fronts.len();
     let list = if cables {
         cable_pages(p, paper, n + 1, |k| n + k)
     } else {
@@ -387,6 +430,10 @@ pub fn pages(p: &Project, sheets: &[Id], cables: bool, paper: Paper) -> Vec<Stri
         .iter()
         .enumerate()
         .map(|(i, s)| sheet(p, *s, paper, (i + 1, total)))
+        .chain(fronts.into_iter().enumerate().map(|(i, mut page)| {
+            page.foot(p, "Racks", (sheets.len() + i + 1, total));
+            page.finish()
+        }))
         .chain(list)
         .collect()
 }

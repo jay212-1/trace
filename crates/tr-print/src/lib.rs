@@ -92,7 +92,7 @@ mod tests {
             tr_core::list::number(&mut p);
             p.meta.venue = "A & B <\u{1}>".into();
             let ids: Vec<_> = p.sheets.iter().map(|s| s.id).collect();
-            let pages = svg::pages(&p, &ids, true, svg::Paper::A4);
+            let pages = svg::pages(&p, &ids, true, true, svg::Paper::A4);
             assert!(pages.len() > ids.len());
             let doc = pdf(&pages).unwrap();
             assert!(doc.starts_with(b"%PDF"));

@@ -13,11 +13,11 @@ Signal plans of the Showtime Suite. Rust + egui, built like the other suite apps
 - `crates/tr-core` – no window: `model.rs` (project, devices, ports, cables, sheets), `plug.rs` (kinds of
   connections and what fits), `graph.rs` (paths, failures, single points, loops), `checks.rs`,
   `library.rs` (templates and real models; ports as one line of text), `layout.rs` (boxes and the way of
-  the cables), `scene.rs` (the drawing as simple shapes, for window and print alike), `svg.rs` (pages),
+  the cables), `scene.rs` (the drawing as simple shapes, for window and print alike), `rack.rs` (racks: slots, front view, kept racks), `svg.rs` (pages),
   `list.rs` (cable list, CSV), `project.rs` / `document.rs` (file, backups, autosave, undo).
 - `crates/tr-print` – SVG pages to PDF and PNG with the embedded font. `--example icon` makes the icons.
 - `crates/trace` – the egui app: `app.rs` (window, files, dialogs), `canvas.rs` (drawing and input),
-  `panels.rs` (library, inspector, follow, failure, checks, cable list), `pages.rs` (start, print).
+  `panels.rs` (library, inspector, follow, failure, checks, cable list), `racks.rs` (rack page), `pages.rs` (start, print).
 - `ui_kit.rs`, `ui_buttons.rs`, `scripts/*.sh` are copies shared by all suite apps: change them together.
 
 ## Release

@@ -176,6 +176,9 @@ pub fn check(p: &Project) -> Vec<Problem> {
             .any(|q| q.dir.takes() && q.plug.signal() != Signal::Power)
     };
     for d in &p.devices {
+        if d.is_part() {
+            continue;
+        }
         if !wired.contains(&d.id) {
             add(
                 Level::Note,

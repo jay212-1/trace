@@ -100,6 +100,21 @@ impl Settings {
     }
 }
 
+/// The user's own racks.
+pub fn load_racks() -> Vec<tr_core::rack::Kit> {
+    config_dir()
+        .and_then(|d| std::fs::read_to_string(d.join("racks.json")).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_racks(list: &[tr_core::rack::Kit]) -> Result<(), String> {
+    let dir = config_dir().ok_or("no settings folder")?;
+    let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    tr_core::project::atomic_write(&dir.join("racks.json"), text.as_bytes())
+        .map_err(|e| e.to_string())
+}
+
 /// The user's own devices.
 pub fn load_library() -> Vec<tr_core::model::Device> {
     config_dir()

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0
+
+- Racks: a new page shows racks from the front with numbered units. Devices are dragged in from the library or
+  from the plan and moved from slot to slot; halves and thirds sit side by side, nothing can overlap. What goes
+  into a rack is in the plan too, with its cables, and the panel lists every cable that leaves the rack.
+- Rack parts: blank and vent panels, shelves, drawers, light, power strip and patch panels.
+- "Keep in my racks" keeps a rack with its devices and the cables between them for every plan; a click puts it
+  into the plan with an area around it.
+- Racks are printed on pages of their own.
+- Every device can have a rack size (height, and full, half or third width).
+- USB interfaces in the library: general ones for audio, HDMI, SDI, MIDI and DMX, a hub, and models by
+  Focusrite, RME, MOTU, Behringer, Elgato, Magewell and ENTTEC.
+- Computers have USB ports for them. USB is one kind of cable now: no more warnings about adapters between USB
+  sockets. MIDI and DMX sockets of a USB interface pass on to its USB socket.
+- In small windows the title no longer lies under the buttons.
+
 ## 0.1.1
 
 - Ready to be released like the other suite apps: `release.sh`, the installer for Windows, the archive for Linux

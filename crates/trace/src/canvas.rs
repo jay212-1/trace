@@ -116,7 +116,7 @@ fn between(a: Pt, b: Pt) -> Rect {
     }
 }
 
-fn paint(p: &egui::Painter, cv: &Canvas, prims: &[Prim]) {
+pub(crate) fn paint(p: &egui::Painter, cv: &Canvas, prims: &[Prim]) {
     let z = cv.zoom;
     let clip = p.clip_rect().expand(20.0);
     for x in prims {
@@ -757,7 +757,12 @@ impl App {
         let ids = std::mem::take(&mut self.selected);
         let Some(d) = self.doc.as_mut() else { return };
         d.seal();
+        let whole = self.mode == Mode::Racks;
         d.edit("delete", |p| {
+            if whole {
+                // Not from one sheet: the device goes.
+                return p.remove(&ids);
+            }
             let things: HashSet<Id> = ids
                 .iter()
                 .copied()

@@ -13,10 +13,11 @@ pub struct PrintState {
     pub paper: Paper,
     /// Sheets left out.
     pub without: Vec<Id>,
+    pub racks: bool,
     pub cables: bool,
     page: usize,
     pages: Vec<String>,
-    made: Option<(u64, Paper, Vec<Id>, bool)>,
+    made: Option<(u64, Paper, Vec<Id>, bool, bool)>,
     shown: Option<(usize, egui::TextureHandle)>,
     error: Option<String>,
 }
@@ -26,6 +27,7 @@ impl Default for PrintState {
         PrintState {
             paper: Paper::A4,
             without: Vec::new(),
+            racks: true,
             cables: true,
             page: 0,
             pages: Vec::new(),
@@ -170,12 +172,19 @@ impl App {
             d.generation,
             self.print.paper,
             sheets.clone(),
+            self.print.racks,
             self.print.cables,
         );
         if self.print.made.as_ref() == Some(&key) {
             return;
         }
-        self.print.pages = svg::pages(&d.project, &sheets, self.print.cables, self.print.paper);
+        self.print.pages = svg::pages(
+            &d.project,
+            &sheets,
+            self.print.racks,
+            self.print.cables,
+            self.print.paper,
+        );
         self.print.made = Some(key);
         self.print.shown = None;
         self.print.page = self
@@ -232,6 +241,13 @@ impl App {
                             }
                         }
                     }
+                }
+                if self
+                    .doc
+                    .as_ref()
+                    .is_some_and(|d| !d.project.racks.is_empty())
+                {
+                    ui.checkbox(&mut self.print.racks, "Racks");
                 }
                 ui.checkbox(&mut self.print.cables, "Cable list");
                 ui.add_space(sp::L);

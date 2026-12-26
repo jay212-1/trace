@@ -1,12 +1,15 @@
 //! The project: sheets, devices with ports, cables and areas. Everything
 //! refers to everything else by id.
 
-use crate::plug::{Fit, Plug};
+use crate::plug::{Fit, Plug, Signal};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 pub type Id = u64;
-pub const SCHEMA_VERSION: u32 = 1;
+/// 2: racks.
+pub const SCHEMA_VERSION: u32 = 2;
+/// A 19" rack is this many columns wide: halves and thirds both fit.
+pub const RACK_COLUMNS: u8 = 6;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -18,6 +21,7 @@ pub struct Project {
     pub areas: Vec<Area>,
     pub devices: Vec<Device>,
     pub cables: Vec<Cable>,
+    pub racks: Vec<Rack>,
 }
 
 impl Default for Project {
@@ -30,6 +34,7 @@ impl Default for Project {
             areas: Vec::new(),
             devices: Vec::new(),
             cables: Vec::new(),
+            racks: Vec::new(),
         }
     }
 }
@@ -75,6 +80,27 @@ pub struct Area {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+}
+
+/// A 19" rack put together from devices of the plan.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Rack {
+    pub id: Id,
+    pub name: String,
+    /// Height in units.
+    pub units: u8,
+    pub notes: String,
+}
+
+/// Where in a rack a device sits.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Mount {
+    pub rack: Id,
+    /// Its lowest unit; 1 is at the bottom.
+    pub unit: u8,
+    /// Its first column from the left, 0 to 5.
+    pub left: u8,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
@@ -205,9 +231,39 @@ pub struct Device {
     pub compact: bool,
     /// Where it stands, at most once per sheet.
     pub places: Vec<Place>,
+    /// Height in rack units; 0 = not made for a rack.
+    pub units: u8,
+    /// Width in sixths of a rack; 0 = all of it.
+    pub width: u8,
+    pub mount: Option<Mount>,
 }
 
 impl Device {
+    /// Columns it takes in a rack.
+    pub fn columns(&self) -> u8 {
+        match self.width {
+            0 => RACK_COLUMNS,
+            w => w.min(RACK_COLUMNS),
+        }
+    }
+    /// Something that only sits in a rack: drawers, blank panels.
+    pub fn is_part(&self) -> bool {
+        self.ports.is_empty() && self.units > 0
+    }
+    /// What it is about: its outputs first, power last.
+    pub fn main_signal(&self) -> Signal {
+        let of = |out: bool| {
+            self.ports
+                .iter()
+                .filter(|q| q.dir.gives() == out)
+                .map(|q| q.plug.signal())
+                .find(|s| *s != Signal::Power && *s != Signal::Sync)
+        };
+        of(true)
+            .or(of(false))
+            .or(self.ports.first().map(|q| q.plug.signal()))
+            .unwrap_or(Signal::Control)
+    }
     pub fn port(&self, id: Id) -> Option<&Port> {
         self.ports.iter().find(|p| p.id == id)
     }
@@ -239,6 +295,16 @@ impl Device {
                 for (a, b) in ins().filter(ok).zip(outs().filter(ok)) {
                     v.push((a.id, b.id));
                 }
+                // Patch panels: left and right side of the same line.
+                let side = |left: bool| {
+                    self.ports
+                        .iter()
+                        .filter(move |p| p.dir == Dir::Both && p.left == left && !aside(p.plug))
+                };
+                for (a, b) in side(true).zip(side(false)) {
+                    v.push((a.id, b.id));
+                    v.push((b.id, a.id));
+                }
             }
             Routing::All | Routing::Line | Routing::Switch => {
                 for a in ins() {
@@ -250,7 +316,7 @@ impl Device {
                             Routing::Switch => !same,
                             _ => true,
                         };
-                        if ok && a.plug.signal().becomes(b.plug.signal()) {
+                        if ok && a.plug.passes(b.plug) {
                             v.push((a.id, b.id));
                         }
                     }
@@ -367,6 +433,7 @@ impl Project {
         d.id = self.alloc_id();
         d.name = self.free_name(&d.name);
         d.places = vec![Place { sheet, x, y }];
+        d.mount = None;
         let mut map = HashMap::new();
         for p in &mut d.ports {
             let new = self.alloc_id();
@@ -429,7 +496,7 @@ impl Project {
         let start = self.port(from)?;
         let used = self.used_ports();
         let d = self.device(device)?;
-        let mut adapter = None;
+        let (mut same, mut adapter) = (None, None);
         for p in &d.ports {
             let e = End { device, port: p.id };
             let fits = if start.dir.gives() && p.dir.takes() {
@@ -443,14 +510,18 @@ impl Project {
                 continue;
             }
             match fits {
-                Fit::Same => return Some(e),
+                Fit::Same if p.plug == start.plug => return Some(e),
+                // USB is USB, but the socket meant for it comes first.
+                Fit::Same => {
+                    same.get_or_insert(e);
+                }
                 Fit::Adapter => {
                     adapter.get_or_insert(e);
                 }
                 Fit::Wrong(_) => {}
             }
         }
-        adapter
+        same.or(adapter)
     }
 
     /// Delete devices, cables and areas by id, and what hangs on them.
@@ -482,7 +553,9 @@ impl Project {
         if self.sheets.len() < 2 {
             return;
         }
-        let all: HashSet<Id> = self.devices.iter().map(|d| d.id).collect();
+        // Drawers and panels in racks are on no sheet at all.
+        let on = |d: &&Device| d.place(sheet).is_some();
+        let all: HashSet<Id> = self.devices.iter().filter(on).map(|d| d.id).collect();
         self.sheets.retain(|s| s.id != sheet);
         self.areas.retain(|a| a.sheet != sheet);
         self.remove_from_sheet(sheet, &all);
@@ -508,6 +581,7 @@ impl Project {
                 list.retain(|(a, b)| own.contains(a) && own.contains(b));
             }
         }
+        self.tidy_racks();
     }
 
     /// Copy devices with the cables between them. Returns the new ids.
@@ -570,7 +644,8 @@ impl Project {
 }
 
 /// Copied devices and the cables between them.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
 pub struct Clip {
     pub devices: Vec<Device>,
     pub cables: Vec<Cable>,

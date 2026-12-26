@@ -18,6 +18,7 @@ pub enum Kind {
     Streaming,
     Displays,
     Computers,
+    Interfaces,
     Consoles,
     Stageboxes,
     Microphones,
@@ -26,10 +27,11 @@ pub enum Kind {
     Network,
     Comms,
     Power,
+    Rack,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 15] = [
+    pub const ALL: [Kind; 17] = [
         Kind::Cameras,
         Kind::Mixers,
         Kind::Recorders,
@@ -37,6 +39,7 @@ impl Kind {
         Kind::Streaming,
         Kind::Displays,
         Kind::Computers,
+        Kind::Interfaces,
         Kind::Consoles,
         Kind::Stageboxes,
         Kind::Microphones,
@@ -45,6 +48,7 @@ impl Kind {
         Kind::Network,
         Kind::Comms,
         Kind::Power,
+        Kind::Rack,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -55,6 +59,7 @@ impl Kind {
             Kind::Streaming => "Streaming and links",
             Kind::Displays => "Screens and projectors",
             Kind::Computers => "Computers",
+            Kind::Interfaces => "USB interfaces",
             Kind::Consoles => "Audio consoles",
             Kind::Stageboxes => "Stageboxes and audio network",
             Kind::Microphones => "Microphones and sources",
@@ -63,6 +68,7 @@ impl Kind {
             Kind::Network => "Network",
             Kind::Comms => "Intercom and control",
             Kind::Power => "Power",
+            Kind::Rack => "Rack parts",
         }
     }
 }
@@ -87,13 +93,23 @@ impl Template {
         }
     }
     pub fn device(&self) -> Device {
-        device(
+        let mut d = device(
             self.name,
             self.model,
             self.role,
             self.routing.clone(),
             self.ports,
-        )
+        );
+        (d.units, d.width) = self.size();
+        d
+    }
+    /// Rack units and width in sixths; (0, 0) = not made for a rack.
+    pub fn size(&self) -> (u8, u8) {
+        let find = |list: &[(&str, u8, u8)]| {
+            let hit = list.iter().find(|s| s.0 == self.title())?;
+            Some((hit.1, hit.2))
+        };
+        find(SIZES).unwrap_or((0, 0))
     }
 }
 
@@ -213,7 +229,6 @@ static T: &[Template] = &[
     t(Kind::Converters, "SDI splitter", "", Through, All, "<SDI In:sdi; >Out 1-4:sdi"),
     t(Kind::Converters, "HDMI splitter", "", Through, All, "<HDMI In:hdmi; >Out 1-2:hdmi"),
     t(Kind::Converters, "Scaler", "", Through, All, "<HDMI In:hdmi; <SDI In:sdi; >HDMI Out:hdmi; >SDI Out:sdi"),
-    t(Kind::Converters, "HDMI capture", "", Through, All, "<HDMI In:hdmi; >USB Out:usbv"),
     t(Kind::Converters, "Fibre sender", "", Through, All, "<SDI In:sdi; >Fibre Out:vfib"),
     t(Kind::Converters, "Fibre receiver", "", Through, All, "<Fibre In:vfib; >SDI Out:sdi"),
     t(Kind::Converters, "HDBaseT sender", "", Through, All, "<HDMI In:hdmi; >HDBaseT Out:hdbt"),
@@ -237,10 +252,34 @@ static T: &[Template] = &[
     t(Kind::Displays, "LED processor", "", Through, All, "<HDMI:hdmi; <SDI:sdi; <DisplayPort:dp; <Power:iec; >LED data 1-4:hdbt"),
     t(Kind::Displays, "LED wall", "", Destination, Nothing, "<Data 1-4:hdbt; <Power:pcon"),
     // Computers
-    t(Kind::Computers, "Computer", "", Both, Nothing, "<USB video:usbv; <USB audio in:usba; <Power:schuko; >HDMI Out:hdmi; >USB audio out:usba; =Network:lan"),
+    t(Kind::Computers, "Computer", "", Both, Nothing, "<USB video:usbv; <Power:schuko; >HDMI Out:hdmi; =USB audio:usba; =USB 1-2:usb; =Network:lan"),
     t(Kind::Computers, "Presentation laptop", "", Source, Nothing, "<Power:schuko; >HDMI Out:hdmi; >Audio Out:mini; =Network:lan"),
-    t(Kind::Computers, "Show computer", "", Source, Nothing, "<Power:schuko; >HDMI Out:hdmi; >USB audio:usba; >MIDI Out:midi; =Network:lan"),
-    t(Kind::Computers, "Audio interface", "", Through, All, "<USB:usba; <In 1-2:xlr; >Out 1-8:jack; >USB Out:usba"),
+    t(Kind::Computers, "Show computer", "", Source, Nothing, "<Power:schuko; >HDMI Out:hdmi; >MIDI Out:midi; =USB audio:usba; =USB 1-2:usb; =Network:lan"),
+    // USB interfaces. The USB line runs both ways: inputs to the computer,
+    // the computer to the outputs.
+    t(Kind::Interfaces, "Audio interface 2 in 2 out", "", Through, Line, "<In 1-2:xlr; >Out 1-2:jack; =USB:usba"),
+    t(Kind::Interfaces, "Audio interface 8 in 8 out", "", Through, Line, "<In 1-8:xlr; <Power:iec; >Out 1-8:jack; =USB:usba"),
+    t(Kind::Interfaces, "USB sound card", "", Through, Line, "<Mic:mini; >Out:mini; =USB:usba"),
+    t(Kind::Interfaces, "HDMI capture", "", Through, All, "<HDMI In:hdmi; >USB:usbv"),
+    t(Kind::Interfaces, "SDI capture", "", Through, All, "<SDI In:sdi; >USB:usbv"),
+    t(Kind::Interfaces, "MIDI interface", "", Through, Line, "<MIDI In:midi; >MIDI Out:midi; =USB:usb"),
+    t(Kind::Interfaces, "DMX interface", "", Through, Line, "<DMX In:dmx; >DMX Out:dmx; =USB:usb"),
+    t(Kind::Interfaces, "USB hub", "", Through, Switch, "[Computer:usb; =USB 1-4:usb"),
+    t(Kind::Interfaces, "Scarlett 2i2", "Focusrite Scarlett 2i2 4th Gen", Through, Line, "<In 1-2:xlr; >Out 1-2:jack; =USB:usba"),
+    t(Kind::Interfaces, "Scarlett 4i4", "Focusrite Scarlett 4i4 4th Gen", Through, Line, "<In 1-2:xlr; <Line 3-4:jack; <MIDI In:midi; >Out 1-4:jack; >MIDI Out:midi; =USB:usba"),
+    t(Kind::Interfaces, "Scarlett 18i20", "Focusrite Scarlett 18i20 4th Gen", Through, Line, "<In 1-8:xlr; <ADAT In 1-2:adat; <S/PDIF In:spdif; <MIDI In:midi; <Power:dc; >Out 1-10:jack; >ADAT Out 1-2:adat; >S/PDIF Out:spdif; >MIDI Out:midi; =USB:usba"),
+    t(Kind::Interfaces, "Babyface Pro FS", "RME Babyface Pro FS", Through, Line, "<Mic 1-2:xlr; <Line 3-4:jack; <Optical In:adat; <MIDI In:midi; >Out 1-2:xlr; >Optical Out:adat; >MIDI Out:midi; =USB:usba"),
+    t(Kind::Interfaces, "Fireface UCX II", "RME Fireface UCX II", Through, Line, "<Mic 1-2:xlr; <Line 3-8:jack; <AES In:aes; <S/PDIF In:spdif; <ADAT In:adat; <MIDI In:midi; <Power:dc; >Out 1-6:jack; >AES Out:aes; >S/PDIF Out:spdif; >ADAT Out:adat; >MIDI Out:midi; =Word clock:wclk; =USB:usba"),
+    t(Kind::Interfaces, "Fireface UFX III", "RME Fireface UFX III", Through, Line, "<Line 1-8:jack; <Mic 9-12:xlr; <AES In:aes; <ADAT In 1-2:adat; <MADI optical In:madi; <MIDI In 1-2:midi; <Power:iec; >Main 1-2:xlr; >Line 3-8:jack; >AES Out:aes; >ADAT Out 1-2:adat; >MADI optical Out:madi; >MIDI Out 1-2:midi; =Word clock:wclk; =USB:usba"),
+    t(Kind::Interfaces, "MOTU M4", "MOTU M4", Through, Line, "<In 1-2:xlr; <Line 3-4:jack; <MIDI In:midi; >Out 1-4:jack; >RCA 1-4:rca; >MIDI Out:midi; =USB:usba"),
+    t(Kind::Interfaces, "UltraLite mk5", "MOTU UltraLite-mk5", Through, Line, "<In 1-2:xlr; <Line 3-8:jack; <Optical In:adat; <S/PDIF In:spdif; <MIDI In:midi; >Out 1-10:jack; >Optical Out:adat; >S/PDIF Out:spdif; >MIDI Out:midi; =USB:usba"),
+    t(Kind::Interfaces, "UMC404HD", "Behringer UMC404HD", Through, Line, "<In 1-4:xlr; <MIDI In:midi; <Power:dc; >Out 1-4:jack; >Main L:xlr; >Main R:xlr; >MIDI Out:midi; =USB:usba"),
+    t(Kind::Interfaces, "UMC1820", "Behringer UMC1820", Through, Line, "<In 1-8:xlr; <ADAT In:adat; <S/PDIF In:spdif; <MIDI In:midi; <Power:dc; >Out 1-10:jack; >ADAT Out:adat; >S/PDIF Out:spdif; >MIDI Out:midi; =USB:usba"),
+    t(Kind::Interfaces, "Cam Link 4K", "Elgato Cam Link 4K", Through, All, "<HDMI In:hdmi; >USB:usbv"),
+    t(Kind::Interfaces, "HD60 X", "Elgato HD60 X", Through, All, "<HDMI In:hdmi; >HDMI Out:hdmi; >USB:usbv"),
+    t(Kind::Interfaces, "USB Capture HDMI", "Magewell USB Capture HDMI Gen 2", Through, All, "<HDMI In:hdmi; >USB:usbv"),
+    t(Kind::Interfaces, "USB Capture SDI", "Magewell USB Capture SDI Gen 2", Through, All, "<SDI In:sdi; >USB:usbv"),
+    t(Kind::Interfaces, "DMX USB Pro", "ENTTEC DMX USB Pro", Through, Line, "<DMX In:dmx; >DMX Out:dmx; =USB:usb"),
     // Consoles
     t(Kind::Consoles, "Audio console", "", Through, All, "<In 1-32:xlr; <Power:iec; >Main L:xlr; >Main R:xlr; >Out 1-14:xlr; =Stage line:aes50; =Control:ctl"),
     t(Kind::Consoles, "Small mixer", "", Through, All, "<Mic 1-4:xlr; <Line 1-4:jack; <Power:schuko; >Main L:xlr; >Main R:xlr; >Aux 1-2:jack"),
@@ -307,6 +346,44 @@ static T: &[Template] = &[
     t(Kind::Power, "UPS", "", Source, All, "<In:schuko; >Out 1-4:iec"),
     t(Kind::Power, "Power strip", "", Through, All, "<In:schuko; >Out 1-6:schuko"),
     t(Kind::Power, "Power supply 12 V", "", Through, All, "<In:schuko; >DC Out:dc"),
+    // Rack parts
+    t(Kind::Rack, "Blank panel 1 U", "", Through, Nothing, ""),
+    t(Kind::Rack, "Blank panel 2 U", "", Through, Nothing, ""),
+    t(Kind::Rack, "Vent panel 1 U", "", Through, Nothing, ""),
+    t(Kind::Rack, "Shelf 1 U", "", Through, Nothing, ""),
+    t(Kind::Rack, "Drawer 2 U", "", Through, Nothing, ""),
+    t(Kind::Rack, "Drawer 3 U", "", Through, Nothing, ""),
+    t(Kind::Rack, "Rack light", "", Through, Nothing, ""),
+    t(Kind::Rack, "Rack power strip", "", Through, All, "<In:schuko; >Out 1-8:schuko"),
+    t(Kind::Rack, "XLR patch panel", "", Through, Paired, "<Rear 1-16:xlr; >Front 1-16:xlr"),
+    t(Kind::Rack, "SDI patch panel", "", Through, Paired, "<Rear 1-16:sdi; >Front 1-16:sdi"),
+    t(Kind::Rack, "Network patch panel", "", Through, Paired, "[Rear 1-12:lan; =Front 1-12:lan"),
+];
+
+/// Rack units and width in sixths, by title. General devices get a usual size.
+#[rustfmt::skip]
+static SIZES: &[(&str, u8, u8)] = &[
+    ("Video mixer", 2, 6), ("Video matrix", 2, 6), ("HDMI matrix", 1, 6),
+    ("Recorder", 1, 6), ("Video player", 1, 6), ("Audio player", 1, 6),
+    ("Blackmagic HyperDeck Studio HD Mini", 1, 2),
+    ("Blackmagic HyperDeck Studio HD Plus", 1, 3),
+    ("Blackmagic HyperDeck Studio HD Pro", 1, 6),
+    ("Scaler", 1, 6), ("Stream encoder", 1, 6), ("Internet router", 1, 6), ("LED processor", 2, 6),
+    ("Audio interface 8 in 8 out", 1, 6),
+    ("Focusrite Scarlett 18i20 4th Gen", 1, 6),
+    ("RME Fireface UCX II", 1, 3), ("RME Fireface UFX III", 1, 6),
+    ("MOTU UltraLite-mk5", 1, 3), ("Behringer UMC1820", 1, 6),
+    ("Behringer X32 Rack", 3, 6), ("Behringer Wing Rack", 4, 6),
+    ("Stagebox", 2, 6), ("Dante stagebox", 2, 6), ("Behringer S16", 2, 6), ("Midas DL32", 3, 6),
+    ("Wireless receiver", 1, 3), ("Dante wireless receiver", 1, 6), ("Mic splitter", 1, 6),
+    ("Amplifier", 2, 6), ("Dante amplifier", 2, 6), ("In-ear sender", 1, 3),
+    ("Art-Net / sACN node", 1, 6), ("DMX splitter", 1, 6), ("Dimmer", 3, 6),
+    ("Network switch", 1, 6), ("Switch with fibre", 1, 6),
+    ("Intercom station", 1, 6), ("Wireless intercom base", 1, 6), ("Sync generator", 1, 6),
+    ("Distribution 32 A", 3, 6), ("UPS", 2, 6),
+    ("Blank panel 1 U", 1, 6), ("Blank panel 2 U", 2, 6), ("Vent panel 1 U", 1, 6), ("Shelf 1 U", 1, 6),
+    ("Drawer 2 U", 2, 6), ("Drawer 3 U", 3, 6), ("Rack light", 1, 6), ("Rack power strip", 1, 6),
+    ("XLR patch panel", 1, 6), ("SDI patch panel", 1, 6), ("Network patch panel", 1, 6),
 ];
 
 #[cfg(test)]
@@ -339,7 +416,7 @@ mod tests {
                     p.name
                 );
             }
-            if t.role == Role::Through {
+            if t.role == Role::Through && !d.ports.is_empty() {
                 assert!(
                     !d.internals().is_empty(),
                     "{} lets nothing through",
@@ -369,6 +446,60 @@ mod tests {
                 ("HDMI In".into(), "SDI Out".into())
             ]
         );
+    }
+
+    #[test]
+    fn sizes_belong_to_devices() {
+        for (title, units, width) in SIZES {
+            assert!(templates().iter().any(|t| t.title() == *title), "{title}");
+            assert!(
+                (1..=4).contains(units) && [2, 3, 6].contains(width),
+                "{title}"
+            );
+        }
+        for t in templates().iter().filter(|t| t.ports.is_empty()) {
+            assert!(t.device().is_part(), "{} is nowhere to be seen", t.title());
+        }
+    }
+
+    #[test]
+    fn usb_interfaces_go_both_ways() {
+        let find = |title: &str| {
+            let t = templates().iter().find(|t| t.title() == title).unwrap();
+            t.device()
+        };
+        let d = find("Focusrite Scarlett 4i4 4th Gen");
+        let id = |n: &str| d.ports.iter().find(|p| p.name == n).unwrap().id;
+        let ways = d.internals();
+        for (a, b) in [
+            ("In 1", "USB"),
+            ("USB", "Out 4"),
+            ("MIDI In", "USB"),
+            ("USB", "MIDI Out"),
+        ] {
+            assert!(ways.contains(&(id(a), id(b))), "{a} to {b}");
+        }
+        assert!(!ways.contains(&(id("In 1"), id("Out 1"))));
+        // Every USB interface finds a port on the computer.
+        for t in templates().iter().filter(|t| t.kind == Kind::Interfaces) {
+            let mut p = crate::model::Project::default();
+            let (a, _) = p.insert_device(&t.device(), 1, 0.0, 0.0);
+            let (pc, _) = p.insert_device(&find("Computer"), 1, 400.0, 0.0);
+            let usb = p.devices[0]
+                .ports
+                .iter()
+                .rfind(|q| q.plug.socket() == "USB")
+                .unwrap();
+            let from = crate::model::End {
+                device: a,
+                port: usb.id,
+            };
+            let to = p.free_port_for(from, pc);
+            assert!(to.is_some(), "{}", t.title());
+            assert!(p.connect(from, to.unwrap()).is_ok(), "{}", t.title());
+            let bad = crate::checks::check(&p);
+            assert!(!bad.iter().any(|x| x.text.contains("adapter")), "{bad:?}");
+        }
     }
 
     #[test]

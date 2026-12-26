@@ -11,5 +11,6 @@ pub mod list;
 pub mod model;
 pub mod plug;
 pub mod project;
+pub mod rack;
 pub mod scene;
 pub mod svg;

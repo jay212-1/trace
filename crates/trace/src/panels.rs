@@ -15,13 +15,22 @@ use tr_core::list;
 use tr_core::model::{Device, Dir, End, Id, Place, Port, Role, Routing};
 use tr_core::plug::{Fit, Plug, Signal};
 
-fn signal_color(s: Signal) -> Color32 {
+pub(crate) fn signal_color(s: Signal) -> Color32 {
     let k = s.color();
     Color32::from_rgb(k[0], k[1], k[2])
 }
 
+/// The mark in front of a device: its signal, or none for drawers and panels.
+pub(crate) fn device_color(d: &Device) -> Color32 {
+    if d.is_part() {
+        c::OFF
+    } else {
+        signal_color(d.main_signal())
+    }
+}
+
 /// A one-line field over the whole width. True when it changed.
-fn line_edit(ui: &mut Ui, label: &str, text: &mut String, hint: &str) -> bool {
+pub(crate) fn line_edit(ui: &mut Ui, label: &str, text: &mut String, hint: &str) -> bool {
     let l = field(ui, label);
     ui.add(
         TextEdit::singleline(text)
@@ -32,7 +41,7 @@ fn line_edit(ui: &mut Ui, label: &str, text: &mut String, hint: &str) -> bool {
     .changed()
 }
 
-fn notes_edit(ui: &mut Ui, text: &mut String) -> bool {
+pub(crate) fn notes_edit(ui: &mut Ui, text: &mut String) -> bool {
     let l = field(ui, "Notes");
     ui.add(
         TextEdit::multiline(text)
@@ -44,7 +53,13 @@ fn notes_edit(ui: &mut Ui, text: &mut String) -> bool {
 }
 
 /// A line with a coloured mark that can be clicked.
-fn entry(ui: &mut Ui, color: Color32, text: &str, right: &str, on: bool) -> egui::Response {
+pub(crate) fn entry(
+    ui: &mut Ui,
+    color: Color32,
+    text: &str,
+    right: &str,
+    on: bool,
+) -> egui::Response {
     let (rect, resp) =
         ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
@@ -93,21 +108,6 @@ fn entry(ui: &mut Ui, color: Color32, text: &str, right: &str, on: bool) -> egui
     resp
 }
 
-fn main_signal(d: &Device) -> Signal {
-    // What it is about: its outputs first, power last.
-    let of = |out: bool| {
-        d.ports
-            .iter()
-            .filter(|q| q.dir.gives() == out)
-            .map(|q| q.plug.signal())
-            .find(|s| *s != Signal::Power && *s != Signal::Sync)
-    };
-    of(true)
-        .or(of(false))
-        .or(d.ports.first().map(|q| q.plug.signal()))
-        .unwrap_or(Signal::Control)
-}
-
 impl App {
     pub(crate) fn library_panel(&mut self, ui: &mut Ui) {
         ui.add_space(sp::XS);
@@ -130,7 +130,9 @@ impl App {
         let mut add: Option<Device> = None;
         let mut carry: Option<Device> = None;
         let mut forget = None;
+        let (mut kit, mut forget_kit) = (None, None);
         let mut found = false;
+        let racks = self.mode == Mode::Racks;
         ui.add_space(sp::XS);
         let b = button(Icon::Plus, "Empty device").quiet().small();
         if ui
@@ -151,12 +153,41 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
+                if racks {
+                    self.unmounted(ui, &hit);
+                }
+                let kits = self.kits.iter().enumerate();
+                let kits: Vec<_> = kits
+                    .filter(|(_, k)| hit(&[&k.rack.name, "my racks"]))
+                    .collect();
+                if !kits.is_empty() {
+                    found = true;
+                    group(ui, "My racks");
+                }
+                for (i, k) in kits {
+                    let size = format!("{} U", k.rack.units);
+                    let r = entry(ui, theme::ACCENT, &k.rack.name, &size, false);
+                    if r.clicked() {
+                        kit = Some(i);
+                    }
+                    r.context_menu(|ui| {
+                        if ui.button("Remove from my racks").clicked() {
+                            forget_kit = Some(i);
+                            ui.close();
+                        }
+                    });
+                }
                 let mut row = |ui: &mut Ui, d: &dyn Fn() -> Device, title: &str| {
                     let dev = d();
                     // The kind says it already, and the model is what differs.
                     let short = title.strip_prefix("Blackmagic ").unwrap_or(title);
+                    let size = if racks {
+                        crate::racks::size_label(dev.units, dev.width)
+                    } else {
+                        String::new()
+                    };
                     let short = short.replace("ATEM Television Studio", "ATEM TVS");
-                    let r = entry(ui, signal_color(main_signal(&dev)), &short, "", false);
+                    let r = entry(ui, device_color(&dev), &short, &size, false);
                     if r.clicked() {
                         add = Some(dev);
                     } else if r.drag_started() {
@@ -183,9 +214,15 @@ impl App {
                         });
                     }
                 }
-                for k in Kind::ALL {
+                let mut kinds = Kind::ALL;
+                if racks {
+                    kinds.rotate_right(1);
+                }
+                for k in kinds {
                     let list: Vec<_> = templates()
                         .iter()
+                        // Drawers and panels carry no signal.
+                        .filter(|t| racks || !t.device().is_part())
                         .filter(|t| t.kind == k && hit(&[t.name, t.model, k.label()]))
                         .collect();
                     if list.is_empty() {
@@ -194,7 +231,13 @@ impl App {
                     found = true;
                     if words.is_empty() {
                         let head = egui::CollapsingHeader::new(k.label())
-                            .default_open(matches!(k, Kind::Cameras | Kind::Mixers));
+                            // Open and closed apart on the two pages.
+                            .id_salt((racks, k.label()))
+                            .default_open(if racks {
+                                k == Kind::Rack
+                            } else {
+                                matches!(k, Kind::Cameras | Kind::Mixers)
+                            });
                         head.show(ui, |ui| {
                             for t in list {
                                 row(ui, &|| t.device(), t.title());
@@ -212,7 +255,18 @@ impl App {
                 }
             });
         if let Some(d) = add {
-            self.place_device(&d, None);
+            if racks {
+                self.add_to_rack(&d, None);
+            } else {
+                self.place_device(&d, None);
+            }
+        }
+        if let Some(k) = kit.and_then(|i| self.kits.get(i)).cloned() {
+            self.insert_kit(&k);
+        }
+        if let Some(i) = forget_kit {
+            self.kits.remove(i);
+            self.store_kits();
         }
         if carry.is_some() {
             self.canvas.carried = carry;
@@ -235,7 +289,7 @@ impl App {
 
     pub(crate) fn side_panel(&mut self, ui: &mut Ui) {
         let id = match self.mode {
-            Mode::Draw => ("side", self.selected.iter().copied().min().unwrap_or(0)),
+            Mode::Draw | Mode::Racks => ("side", self.selected.iter().copied().min().unwrap_or(0)),
             _ => (self.mode.label(), 0),
         };
         egui::ScrollArea::vertical()
@@ -261,6 +315,10 @@ impl App {
         let p = &d.project;
         if self.selected.len() > 1 {
             return self.many_panel(ui);
+        }
+        let none = self.selected.is_empty();
+        if self.mode == Mode::Racks && none {
+            return self.rack_panel(ui);
         }
         match self.selected.iter().next().copied() {
             Some(id) if p.device(id).is_some() => self.device_panel(ui, id),
@@ -455,6 +513,55 @@ impl App {
             key = "notes";
         }
 
+        group(ui, "Rack");
+        let mounted = d.mount.and_then(|m| Some((m, doc.project.rack(m.rack)?)));
+        let mut show_rack = None;
+        ui.horizontal(|ui| {
+            let l = field(ui, "Height");
+            // In a rack everything has a height.
+            let least = u8::from(d.mount.is_some() || d.is_part());
+            let v = egui::DragValue::new(&mut d.units)
+                .range(least..=20)
+                .speed(0.05)
+                .suffix(" U");
+            if ui
+                .add(v)
+                .labelled_by(l.id)
+                .on_hover_text("Height in rack units; 0 = not made for a rack")
+                .changed()
+            {
+                key = "units";
+            }
+            if d.units > 0 {
+                let name = |w: u8| match w {
+                    2 => "1/3 wide",
+                    3 => "1/2 wide",
+                    _ => "Full width",
+                };
+                egui::ComboBox::from_id_salt("rack_width")
+                    .width(110.0)
+                    .selected_text(name(d.width))
+                    .show_ui(ui, |ui| {
+                        for w in [6, 3, 2] {
+                            let on = d.columns() == w;
+                            if ui.selectable_label(on, name(w)).clicked() {
+                                d.width = w;
+                            }
+                        }
+                    });
+            }
+        });
+        if let Some((m, r)) = mounted {
+            ui.label(note(format!("In {}, unit {}", r.name, m.unit)));
+            if self.mode == Mode::Draw
+                && ui
+                    .add(button(Icon::Grid, "Show in the rack").quiet().small())
+                    .clicked()
+            {
+                show_rack = Some(r.id);
+            }
+        }
+
         group(ui, "Ports");
         ui.checkbox(&mut d.compact, "Draw only ports in use");
         ports_edit(
@@ -485,12 +592,14 @@ impl App {
         }
         if d != before {
             let ports_gone = d.ports.len() < before.ports.len();
+            let sheet = self.sheet;
             doc.edit(&format!("device:{id}:{key}"), |p| {
                 let top = d.ports.iter().map(|q| q.id).max().unwrap_or(0);
                 p.next_id = p.next_id.max(top + 1);
                 if let Some(x) = p.device_mut(id) {
                     *x = d.clone();
                 }
+                p.settle(id, sheet);
                 if ports_gone {
                     p.tidy();
                 }
@@ -498,15 +607,24 @@ impl App {
         }
 
         ui.add_space(sp::M);
+        let mut out = false;
         let (mut keep, mut dup, mut del, mut follow) = (false, false, false, false);
         ui.horizontal(|ui| {
             follow = ui
-                .add(button(Icon::Link, "Follow").small())
+                .add_enabled(!d.is_part(), button(Icon::Link, "Follow").small())
                 .on_hover_text("Follow the signal through this device")
                 .clicked();
-            dup = ui
-                .add(button(Icon::Duplicate, "Duplicate").quiet().small())
-                .clicked();
+            if self.mode == Mode::Racks {
+                out = d.mount.is_some()
+                    && ui
+                        .add(button(Icon::Export, "Take out").quiet().small())
+                        .on_hover_text("Out of the rack; it stays in the plan")
+                        .clicked();
+            } else {
+                dup = ui
+                    .add(button(Icon::Duplicate, "Duplicate").quiet().small())
+                    .clicked();
+            }
         });
         ui.horizontal(|ui| {
             keep = ui
@@ -519,6 +637,7 @@ impl App {
             let mut d = d;
             d.id = 0;
             d.places.clear();
+            d.mount = None;
             let name = d.name.clone();
             match self.library.iter_mut().find(|x| x.name == d.name) {
                 Some(x) => *x = d,
@@ -535,8 +654,14 @@ impl App {
         if del {
             self.delete_selected();
         }
+        if out {
+            self.take_out();
+        }
         if follow {
             self.set_mode(Mode::Trace);
+        }
+        if let Some(r) = show_rack {
+            self.open_rack(r);
         }
         self.after_jump();
     }
