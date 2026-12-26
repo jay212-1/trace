@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Ready to be released like the other suite apps: `release.sh`, the installer for Windows, the archive for Linux
+  and `install.sh`.
+
 ## 0.1.0
 
 The first version.

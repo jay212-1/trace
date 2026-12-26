@@ -20,6 +20,12 @@ Signal plans of the Showtime Suite. Rust + egui, built like the other suite apps
   `panels.rs` (library, inspector, follow, failure, checks, cable list), `pages.rs` (start, print).
 - `ui_kit.rs`, `ui_buttons.rs`, `scripts/*.sh` are copies shared by all suite apps: change them together.
 
+## Release
+
+`./release.sh` builds what this computer can build and publishes it to `jay212-1/trace-releases`
+(Mac: the DMG; Linux PC: Linux and Windows); `./release.sh status` only looks. The scripts are the same
+in all suite apps, only the settings at the top differ.
+
 ## Test
 
 ```bash

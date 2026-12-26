@@ -1,6 +1,8 @@
 #!/bin/bash
 # Trace on the Mac: update this checkout, build the DMG and install the app.
 #
+#   mkdir -p ~/Desktop/dev
+#   git clone https://github.com/jay212-1/trace.git ~/Desktop/dev/trace
 #   cd ~/Desktop/dev/trace
 #   bash install-mac.sh
 #
@@ -19,8 +21,7 @@ if ! xcode-select -p >/dev/null 2>&1; then
   xcode-select --install || true
   ui_fail "Im Fenster, das sich geöffnet hat, auf 'Installieren' klicken und warten. Dann nochmal: bash install-mac.sh"
 fi
-# As long as there is no repository on GitHub there is nothing to pull.
-if [ -z "${SM_PULLED:-}" ] && git remote get-url origin >/dev/null 2>&1; then
+if [ -z "${SM_PULLED:-}" ]; then
   if setup_pull; then SM_PULLED=1 exec bash "$(pwd)/$(basename "$0")" "$@"; fi
 fi
 setup_rust

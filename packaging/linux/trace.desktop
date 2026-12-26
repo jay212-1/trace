@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Trace
+Comment=Signal paths for shows and broadcasts
+Exec=trace %f
+Icon=trace
+Terminal=false
+Categories=Office;AudioVideo;

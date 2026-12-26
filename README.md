@@ -21,9 +21,19 @@ the plan.
 
 ## Install
 
+From source, for now. On a Mac:
+
 ```bash
 bash install-mac.sh
 ```
+
+On Linux:
+
+```bash
+./install.sh
+```
+
+Finished versions will be at [trace-releases](https://github.com/jay212-1/trace-releases/releases).
 
 ## Develop
 
