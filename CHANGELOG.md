@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Windows: the installer does not open Trace afterwards when Showtime Suite asks it not to (`/START=0`).
+
 ## 0.2.1
 
 - NDI as a kind of video connection: it fits every network socket, passes through network switches and is
